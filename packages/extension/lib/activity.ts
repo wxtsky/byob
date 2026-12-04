@@ -9,6 +9,8 @@
 
 export interface ActivityEntry {
   command: string;
+  /** The agent session's group title ("Claude · byob"), when known. */
+  session?: string;
   tabId?: number;
   /** Hostname only. */
   host?: string;
@@ -30,8 +32,13 @@ export function onActivityChange(fn: () => void): void {
   listener = fn;
 }
 
-export function beginActivity(command: string, tabId?: number): ActivityEntry {
-  const e: ActivityEntry = { command, startedAt: Date.now(), ...(tabId !== undefined ? { tabId } : {}) };
+export function beginActivity(command: string, tabId?: number, session?: string): ActivityEntry {
+  const e: ActivityEntry = {
+    command,
+    startedAt: Date.now(),
+    ...(tabId !== undefined ? { tabId } : {}),
+    ...(session ? { session } : {}),
+  };
   entries.push(e);
   running.add(e);
   if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);

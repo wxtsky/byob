@@ -46,7 +46,7 @@ export const specs: ToolSpec[] = [
     name: 'browser_tabs',
     title: 'List, open, select or close tabs',
     description:
-      "Tabs of the user's real Chrome: list · new (background, in the \"byob\" group) · select (make it the working tab — where calls go without tabId) · close · history (search).",
+      "Tabs of the user's real Chrome: list · new (background, in this agent's own tab group) · select (make it the working tab — where calls go without tabId) · close · history (search).",
     input: Tools.TabsInput,
     command: 'tabs',
     tab: 'none',
@@ -392,7 +392,7 @@ export const specs: ToolSpec[] = [
  */
 const ACT_RETURNS = '{tabId, summary, effects: {navigated?: {url, title, sameDocument}, newTabs?: [{tabId, url}], dialog?: {type, message}, downloads?: [...]}, snapshot? (with snapshot:true)}.';
 const RETURNS: Record<string, string> = {
-  browser_tabs: 'list → {tabs: [{tabId, title, url, active, agent, working?}]}; new/select → {tabId, url, title}; close → {tabId, closed}; history → {history: [{url, title, lastVisit}]}.',
+  browser_tabs: 'list → {tabs: [{tabId, title, url, active, agent, group?, working?}]}; new/select → {tabId, url, title}; close → {tabId, closed}; history → {history: [{url, title, lastVisit}]}.',
   browser_navigate: '{tabId, url, title, opened, stillLoading?, snapshot?}. Opening several URLs at once gives each its own tab.',
   browser_snapshot: '{tabId, url, title, text (the outline with refs), version, truncated, diff?: {base, added, removed, unchanged}}.',
   browser_find: '{tabId, matches: [{ref, role, name}]}; with action also {summary, effects, ref}.',
@@ -425,7 +425,16 @@ export interface RegisterOptions {
   output?: OutputMode;
 }
 
-export function registerAllTools(server: McpServer, { profile = toolProfile(), output = outputMode() }: RegisterOptions = {}): void {
+export interface ToolSurface {
+  /**
+   * List every tool, for a client that won't re-read its tool list. Called
+   * while it initializes — before it has asked for the list, so no
+   * list_changed is needed (or sent).
+   */
+  showAll(): void;
+}
+
+export function registerAllTools(server: McpServer, { profile = toolProfile(), output = outputMode() }: RegisterOptions = {}): ToolSurface {
   const handles = new Map<string, RegisteredTool>();
   for (const s of specs) {
     const h = register(server, s, output);
@@ -435,7 +444,17 @@ export function registerAllTools(server: McpServer, { profile = toolProfile(), o
     handles.set(s.name, h);
   }
   register(server, batchSpec(specs, (s) => handles.get(s.name)?.enabled === true), output);
-  if (profile === 'core') register(server, enableToolsSpec(server, specs, handles), output);
+  const enable = profile === 'core' ? register(server, enableToolsSpec(server, specs, handles), output) : undefined;
+  return {
+    showAll() {
+      // Plain assignments: enable()/disable() would each send list_changed.
+      for (const s of specs) {
+        const h = handles.get(s.name);
+        if (s.group && h) h.enabled = true;
+      }
+      if (enable) enable.enabled = false;
+    },
+  };
 }
 
 function renderFetch(r: Record<string, any>, a: Record<string, any>): { text: string; data: Record<string, any> } {

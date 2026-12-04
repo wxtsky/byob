@@ -4,6 +4,8 @@ import { ByobError } from '../errors.js';
 import { checkHostPolicy, checkUrlAllowed, urlForbiddenError } from '../url-guard.js';
 import { checkTabAccess } from '../tab-access.js';
 import { actionAndWaitLoad, navigateAndWait, openAgentTab, waitFirstLoad } from '../tab.js';
+import { agentGroups } from '../session-groups.js';
+import type { CallContext } from '../call-context.js';
 import { waitForNetworkIdle } from '../network-idle.js';
 import { throwIfAborted } from '../signal-utils.js';
 import { attach, pickTab, tabSummary } from './_common.js';
@@ -38,7 +40,7 @@ async function waitStrategy(
   return true;
 }
 
-export async function handleNavigate(raw: unknown, signal: AbortSignal): Promise<unknown> {
+export async function handleNavigate(raw: unknown, signal: AbortSignal, ctx: CallContext = {}): Promise<unknown> {
   const p = Tools.NavigateInput.parse(raw);
   const timeoutMs = p.timeoutSec * 1000;
   let tabId: number;
@@ -51,7 +53,7 @@ export async function handleNavigate(raw: unknown, signal: AbortSignal): Promise
     assertUrl(url);
     throwIfAborted(signal);
     if (p.newTab || p.tabId === undefined) {
-      tabId = await openAgentTab(url);
+      tabId = await openAgentTab(url, { session: ctx.session });
       opened = true;
       if (p.waitUntil !== 'none') {
         try {
@@ -100,31 +102,35 @@ export async function handleNavigate(raw: unknown, signal: AbortSignal): Promise
   return { ...info, opened, ...(timedOut ? { stillLoading: true } : {}), ...snap };
 }
 
-export async function handleTabs(raw: unknown, signal: AbortSignal): Promise<unknown> {
+export async function handleTabs(raw: unknown, signal: AbortSignal, ctx: CallContext = {}): Promise<unknown> {
   const p = Tools.TabsInput.parse(raw);
   throwIfAborted(signal);
   switch (p.action) {
     case 'list': {
       const all = (await chrome.tabs.query({})).filter((t) => t.id !== undefined);
-      const groups = chrome.tabGroups ? await chrome.tabGroups.query({ title: 'byob' }).catch(() => []) : [];
-      const byobGroups = new Set(groups.map((g) => g.id));
+      // Tabs agents opened sit in byob's session groups ("Claude · byob").
+      const groups = await agentGroups();
       const visible = all.filter((t) => checkHostPolicy(t.url).ok);
       return {
-        tabs: visible.map((t) => ({
-          tabId: t.id!,
-          title: t.title ?? '',
-          url: t.url ?? '',
-          active: !!t.active,
-          windowId: t.windowId,
-          agent: t.groupId !== undefined && byobGroups.has(t.groupId),
-        })),
+        tabs: visible.map((t) => {
+          const group = t.groupId !== undefined ? groups.get(t.groupId) : undefined;
+          return {
+            tabId: t.id!,
+            title: t.title ?? '',
+            url: t.url ?? '',
+            active: !!t.active,
+            windowId: t.windowId,
+            agent: group !== undefined,
+            ...(group !== undefined ? { group } : {}),
+          };
+        }),
         hiddenByPolicy: all.length - visible.length,
       };
     }
     case 'new': {
       const url = p.url ?? 'about:blank';
       if (p.url) assertUrl(url);
-      const tabId = await openAgentTab(url, { active: !!p.focus });
+      const tabId = await openAgentTab(url, { active: !!p.focus, session: ctx.session });
       if (p.url) await waitFirstLoad(tabId, 30_000, signal).catch(() => {});
       return { ...(await tabSummary(tabId)), opened: true };
     }

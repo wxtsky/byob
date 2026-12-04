@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { LAUNCHER_PATH, BRIDGE_BUNDLE_PATH, MCP_BUNDLE_PATH } from './paths.js';
 import { browserEntries } from './install/browser-entries.js';
-import { jsonMcpClients, removeFromMcpJson } from './install/mcp-clients.js';
+import { legacyJsonMcpClients, removeFromMcpJson } from './install/mcp-clients.js';
 
 /** Best-effort unlink that reports what it did. */
 function removeFile(file: string): void {
@@ -40,15 +40,17 @@ export function uninstall(): void {
   }
   // The installed single-file bridge / MCP server (default, non-dev install).
   for (const file of [BRIDGE_BUNDLE_PATH, MCP_BUNDLE_PATH]) removeFile(file);
-  // Configs setup wrote for JSON-configured clients would now point at a
+  // Entries older setups wrote into JSON configs would now point at a
   // deleted file.
-  for (const client of jsonMcpClients()) {
+  for (const client of legacyJsonMcpClients()) {
     if (removeFromMcpJson(client.file)) console.log(`removed byob from ${client.name} (${client.file})`);
   }
   console.log('');
   console.log('If you registered byob with these tools, remove it there too:');
   console.log('  claude plugin uninstall byob@byob');
   console.log('  codex mcp remove byob');
+  console.log('  gemini mcp remove --scope user byob');
+  console.log('Any other AI tool: delete the "byob" entry from its MCP settings.');
   console.log('');
   console.log('Done. Reload the extension in Chrome to drop any existing connection.');
 }

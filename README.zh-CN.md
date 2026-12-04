@@ -14,7 +14,7 @@
 
 ---
 
-byob 是一个本地 MCP 服务器，让 AI 编程工具（Claude Code、Cursor、Cline、Windsurf 等）直接操作**你正在用的 Chrome** —— 你已经登录的所有网站都能直接用。
+byob 是一个本地 MCP 服务器，让 AI 编程工具（Claude Code、Codex、Gemini CLI、Cursor 等）直接操作**你正在用的 Chrome** —— 你已经登录的所有网站都能直接用。
 
 ```
 "看下我 Twitter 时间线，总结前 5 条"
@@ -72,8 +72,9 @@ bun run setup
 4. 把 bridge 和 MCP 服务器各打包成一个文件装进 `~/.byob`，再写入配置让
    Chrome 能和它通信。装好之后就不再依赖仓库目录了；`git pull` 之后再跑一次
    `bun run setup` 就是升级。
-5. 让你多选 AI 工具。Claude Code 安装内置插件（Skill + 自动启动的
-   MCP），其他客户端写入各自的 MCP 配置。
+5. 问你要配置哪些 AI 工具：Claude Code（内置插件：Skill + 自动启动的
+   MCP）、Codex CLI、Gemini CLI，本机装了的默认勾上。用别的工具？见
+   [其他 AI 工具](#其他-ai-工具)。
 
 脚本跑完后还有 3 步要手动操作：
 
@@ -94,9 +95,9 @@ bun run setup
 
 > 仅关闭标签页或单个窗口不够 —— Chrome 只在启动时读取 Native Messaging 配置。
 
-### 第 4 步 —— Claude Code 插件 / 手动 MCP 参考
+### 第 4 步 —— 手动注册（setup 里跳过了才需要）
 
-安装脚本会自动注册你选中的 AI 工具，下面这块只是参考 —— 跳过了交互或后面想加新工具时再用：
+setup 会注册你勾选的工具。跳过了、或者之后才装的，执行对应的命令：
 
 <details open>
 <summary><b>Claude Code 插件（推荐）</b></summary>
@@ -136,64 +137,22 @@ claude mcp add byob -s user -- /path/to/node ~/.byob/mcp/byob-mcp.mjs
 codex mcp add byob -- /path/to/node ~/.byob/mcp/byob-mcp.mjs
 ```
 
-</details>
-
-<details>
-<summary><b>Cursor</b></summary>
-
-添加到 `.cursor/mcp.json`（项目级）或 `~/.cursor/mcp.json`（全局）：
-
-```json
-{
-  "mcpServers": {
-    "byob": {
-      "command": "/path/to/node",
-      "args": ["/Users/you/.byob/mcp/byob-mcp.mjs"]
-    }
-  }
-}
-```
+Codex 等一次工具调用最多 60 秒，所以 byob 把等待控制在这之内：agent 把标签页交给你（登录、过验证码）时，50 秒后先返回"还在等"，agent 再调一次接着等。
 
 </details>
 
 <details>
-<summary><b>Windsurf</b></summary>
+<summary><b>Gemini CLI</b></summary>
 
-添加到 `~/.codeium/windsurf/mcp_config.json`（JSON 格式同 Cursor）：
-
-```json
-{
-  "mcpServers": {
-    "byob": {
-      "command": "/path/to/node",
-      "args": ["/Users/you/.byob/mcp/byob-mcp.mjs"]
-    }
-  }
-}
+```sh
+gemini mcp add --scope user byob /path/to/node ~/.byob/mcp/byob-mcp.mjs
 ```
+
+`--scope user` 让所有目录都能用 byob（默认只在执行命令的那个目录生效）。Gemini 每次调工具前会问你；选总是允许 byob 这个服务器，或者在 `byob` 前加 `--trust` 跳过确认。
 
 </details>
 
-<details>
-<summary><b>Cline (VS Code)</b></summary>
-
-打开 Cline 侧边栏 → MCP Servers → Configure，粘贴（JSON 格式同 Cursor）：
-
-```json
-{
-  "mcpServers": {
-    "byob": {
-      "command": "/path/to/node",
-      "args": ["/Users/you/.byob/mcp/byob-mcp.mjs"]
-    }
-  }
-}
-```
-
-</details>
-
-> 以上示例中的路径为简写，实际路径由安装脚本自动生成。  
-> 关掉 `browser_evaluate`：CLI 工具加 env 参数，JSON 配置加 `"env": { "BYOB_ALLOW_EVAL": "0" }`。
+> 以上路径为简写，真实路径以 setup 打印的为准。关掉 `browser_evaluate`：Codex 在 `--` 前加 `--env BYOB_ALLOW_EVAL=0`；Gemini 在 `--scope` 前加 `-e BYOB_ALLOW_EVAL=0`。
 
 ### 第 5 步 —— 等 setup 自动确认上线
 
@@ -209,11 +168,58 @@ bun run doctor
 
 ---
 
+## 其他 AI 工具
+
+setup 会帮你注册 Claude Code、Codex CLI 和 Gemini CLI。其他支持 MCP 的工具也能用 —— Cursor、VS Code / Copilot、Windsurf、Cline、OpenCode、Zed、Kiro、Trae、Qwen Code…… 先跑一遍 `bun run setup`，再把下面这句发给那个工具里的 AI：
+
+> 读 https://github.com/wxtsky/byob/blob/main/README.zh-CN.md 里「其他 AI 工具」一节，帮我在这里把 byob 加成 MCP 服务器。
+
+它需要知道的：
+
+- **服务器：** 名字 `byob`，传输方式 stdio（本地命令，没有 URL），加到用户级配置里，而不是某个项目里。
+- **命令：** Node.js 20 或更高版本的绝对路径（`which node`；Windows 用 `where node`）。用 Homebrew 或版本管理器的话，选升级后不会失效的路径 —— `/opt/homebrew/bin/node`，别用 `Cellar/`、`versions/` 下面的。
+- **参数：** `~/.byob/mcp/byob-mcp.mjs` 的绝对路径，把家目录写全 —— 多数配置不会展开 `~`。Windows 上是 `C:\Users\你\.byob\mcp\byob-mcp.mjs`（写进 JSON 时反斜杠要写两个，或者改用 `/`）。setup 最后会把整条命令打印出来。
+- **怎么加：** 工具自带 `mcp add` 命令的（Qwen Code、Kimi、Droid、CodeBuddy……；`<命令> mcp add --help` 看用法）就用它；否则往它的 MCP 配置文件里加一项，文件里其他内容原样保留。
+
+大多数工具是这个格式：
+
+```json
+{
+  "mcpServers": {
+    "byob": {
+      "command": "/opt/homebrew/bin/node",
+      "args": ["/Users/you/.byob/mcp/byob-mcp.mjs"]
+    }
+  }
+}
+```
+
+| 工具 | 位置 | 格式 |
+|---|---|---|
+| Cursor | `~/.cursor/mcp.json` | 同上 |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | 同上 |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json`（Windows：`%APPDATA%\Claude\claude_desktop_config.json`） | 同上 |
+| Cline / Roo Code | MCP Servers → Configure | 同上 |
+| Kiro | `~/.kiro/settings/mcp.json` | 同上 |
+| Trae | `~/Library/Application Support/Trae/User/mcp.json` | 同上 |
+| Antigravity | `~/.gemini/antigravity/mcp_config.json` | 同上 |
+| VS Code | 用户级 `mcp.json`（命令 **MCP: Add Server**） | 把 `"mcpServers"` 换成 `"servers"`，再加 `"type": "stdio"` |
+| Copilot CLI | `~/.copilot/mcp-config.json` | 同上，再加 `"type": "local"` 和 `"tools": ["*"]` |
+| OpenCode | `~/.config/opencode/opencode.json` | `"mcp": { "byob": { "type": "local", "command": ["/opt/homebrew/bin/node", "/Users/you/.byob/mcp/byob-mcp.mjs"], "enabled": true } }` |
+| Zed | `~/.config/zed/settings.json` | 把 `"mcpServers"` 换成 `"context_servers"` |
+
+- **时间限制：** 如果工具限制单次工具调用的时长，放宽到 300 秒以上 —— agent 把标签页交给你（登录、过验证码）时，这次调用会一直等你弄完。
+- **检查：** 重新加载工具，调一次 `browser_tabs`；Chrome 和扩展都在运行的话，会列出你打开的标签页。
+
+每个 AI 工具有自己的标签组，按工具和项目命名（"Cursor · shop"）；想自己起名，在服务器的环境变量里设 `BYOB_GROUP`。
+
+---
+
 ## 工具列表
 
 定位元素用快照里的**引用**（`[ref=e12]`）、CSS 选择器或坐标。
 
-为了省上下文，agent 一开始只看到常用工具（工具定义约 1.65 万字符）。下表标了*扩展*的，要 agent 调一次 `browser_enable_tools` 才会出现（通过 `tools/list_changed` 通知客户端）。想一开始就全部列出，在 MCP 服务器的环境变量里设 `BYOB_TOOLS=full` —— 比如客户端不会刷新工具列表时。Claude Code 的 Code Mode 下本来就会全部列出（见[下文](#claude-code-的-code-mode)）。
+为了省上下文，会刷新工具列表的 AI 工具（Claude Code、Gemini CLI、Copilot、VS Code）一开始只看到常用工具（工具定义约 1.66 万字符）。下表标了*扩展*的，要 agent 调一次 `browser_enable_tools` 才会出现（通过 `tools/list_changed` 通知客户端）。其他客户端（比如 Codex）看不到后加的工具，所以一开始就拿到全部工具。MCP 服务器环境变量里的 `BYOB_TOOLS=core|full` 可以对任何客户端强制指定。Claude Code 的 Code Mode 下本来就会全部列出（见[下文](#claude-code-的-code-mode)）。
 
 | 工具 | 作用 |
 |---|---|
@@ -281,7 +287,7 @@ AI 工具 → byob-mcp → byob-bridge → Chrome 扩展 → 你的 tab
 
 - byob 自己的页面脚本跑在**隔离环境**（isolated world）里：和页面共享 DOM、不共享 JS——页面上没有 `window.__byob*`、没有 `data-byob-*` 属性，网站既看不到也改不了。
 - 引用保存在扩展内存里，绑定 Chrome 的节点 id；页面重新渲染后仍能找回，页面跳转后会明确拒绝（绝不悄悄点到别的元素）。
-- 每个 MCP 会话有自己的"工作标签页"；agent 打开的标签页放进 **byob** 标签组，不抢焦点。
+- 每个 MCP 会话有自己的"工作标签页"。agent 打开的标签页不抢焦点，放进这个会话自己的标签组：按 AI 工具和项目命名（"Claude · byob"、"Codex · thesis"），颜色和别的组错开；想自己起名，在 MCP 服务器环境变量里设 `BYOB_GROUP`。工具栏弹窗里列出这些组，可以逐个显示、折叠或关闭。
 
 全部通信在本地完成，不产生任何对外网络请求。Chrome 关闭后，所有 byob 进程自动退出。
 
@@ -337,7 +343,6 @@ byob 跑在你自己的电脑上、给你自己的 agent 用，所以 0.7 起**�
 - **JS 弹窗永远不会被自动确认**；confirm 会一直开着，直到 agent 明确处理。
 - **随时可以暂停 byob**：点工具栏上的 byob 图标暂停后，所有调用都会被拒绝，只有你自己能恢复。面板里还能看到 agent 最近做了什么（工具、网站、结果——不记录它输入的内容），以及它交给你处理的标签页。
 - **交接只在扩展界面里完成。** agent 请你登录或确认时，Done / I can't 按钮在 byob 面板和系统通知里，网页没法替你点。
-- **凭证输入框的值会被脱敏。** 密码 / 验证码 / 银行卡 / 邮箱输入框里的内容不会发给模型，只显示 `[redacted]`。
 - 每个用户有独立的扩展密钥，互不干扰。
 - socket 权限 `0600`，目录 `0700`，同机其他用户无法访问。
 - **零对外网络请求。** 无数据上报、无自动更新检查、无崩溃日志上传。

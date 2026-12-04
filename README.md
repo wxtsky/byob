@@ -14,7 +14,7 @@
 
 ---
 
-byob is a local MCP server that lets AI coding tools (Claude Code, Cursor, Cline, Windsurf, etc.) directly control **your real Chrome** — the one where you're already logged into everything.
+byob is a local MCP server that lets AI coding tools (Claude Code, Codex, Gemini CLI, Cursor, …) directly control **your real Chrome** — the one where you're already logged into everything.
 
 ```
 "read my Twitter timeline and summarize the top 5 posts"
@@ -73,8 +73,9 @@ bun run setup
    and writes the config that lets Chrome talk to it. The running setup no
    longer depends on the repo folder; after `git pull`, run `bun run setup`
    again to upgrade.
-5. Prompts you to multi-select your AI tools. Claude Code gets the bundled
-   plugin (Skill + auto-started MCP); other clients get their MCP config.
+5. Asks which AI tools to set up: Claude Code (the bundled plugin — Skill +
+   auto-started MCP), Codex CLI, Gemini CLI. The ones on your machine start
+   ticked. Another tool? See [Other AI tools](#other-ai-tools).
 
 After the script finishes, three manual steps remain:
 
@@ -95,9 +96,9 @@ Open `chrome://extensions` in Chrome.
 
 > Closing a single tab or window is not sufficient — Chrome only reads the Native Messaging config at startup.
 
-### Step 4 — Claude Code plugin / manual MCP reference
+### Step 4 — Register by hand (only if you skipped it in setup)
 
-The setup script registers your selected tools automatically. The block below is for reference only — use it if you skipped the prompt or want to register a different tool later:
+Setup registers the tools you ticked. Skipped one, or installed it later? Run its command:
 
 <details open>
 <summary><b>Claude Code plugin (recommended)</b></summary>
@@ -137,64 +138,29 @@ claude mcp add byob -s user -- /path/to/node ~/.byob/mcp/byob-mcp.mjs
 codex mcp add byob -- /path/to/node ~/.byob/mcp/byob-mcp.mjs
 ```
 
-</details>
-
-<details>
-<summary><b>Cursor</b></summary>
-
-Add to `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global):
-
-```json
-{
-  "mcpServers": {
-    "byob": {
-      "command": "/path/to/node",
-      "args": ["/Users/you/.byob/mcp/byob-mcp.mjs"]
-    }
-  }
-}
-```
+Codex gives up on a tool call after 60 s, so byob keeps its waits under that:
+when the agent hands you a tab (log in, solve a CAPTCHA), the call returns
+"still waiting" after 50 s and the agent calls again.
 
 </details>
 
 <details>
-<summary><b>Windsurf</b></summary>
+<summary><b>Gemini CLI</b></summary>
 
-Add to `~/.codeium/windsurf/mcp_config.json` (same JSON format as Cursor):
-
-```json
-{
-  "mcpServers": {
-    "byob": {
-      "command": "/path/to/node",
-      "args": ["/Users/you/.byob/mcp/byob-mcp.mjs"]
-    }
-  }
-}
+```sh
+gemini mcp add --scope user byob /path/to/node ~/.byob/mcp/byob-mcp.mjs
 ```
+
+`--scope user` makes byob available in every folder (by default it only works
+in the folder you ran the command in). Gemini asks before each tool call;
+choose to always allow the byob server, or add `--trust` before `byob` to skip
+the prompts.
 
 </details>
 
-<details>
-<summary><b>Cline (VS Code)</b></summary>
-
-Open Cline sidebar → MCP Servers → Configure, then add (same JSON format):
-
-```json
-{
-  "mcpServers": {
-    "byob": {
-      "command": "/path/to/node",
-      "args": ["/Users/you/.byob/mcp/byob-mcp.mjs"]
-    }
-  }
-}
-```
-
-</details>
-
-> The actual paths are printed by the setup script. The examples above use shortened paths for readability.  
-> To turn `browser_evaluate` off, add `"env": { "BYOB_ALLOW_EVAL": "0" }` to the config (or `-e BYOB_ALLOW_EVAL=0` for CLI tools).
+> Paths are shortened here; setup prints the real ones. To turn `browser_evaluate`
+> off: Codex `--env BYOB_ALLOW_EVAL=0` before `--`; Gemini `-e BYOB_ALLOW_EVAL=0`
+> before `--scope`.
 
 ### Step 5 — Wait for setup to confirm the bridge is online
 
@@ -210,16 +176,80 @@ bun run doctor
 
 ---
 
+## Other AI tools
+
+Setup registers Claude Code, Codex CLI and Gemini CLI for you. Any other tool
+that speaks MCP works too — Cursor, VS Code / Copilot, Windsurf, Cline,
+OpenCode, Zed, Kiro, Trae, Qwen Code… Run `bun run setup` first, then paste
+this to that tool's AI:
+
+> Read the "Other AI tools" section of https://github.com/wxtsky/byob and add byob as an MCP server here.
+
+What it needs to know:
+
+- **Server:** name `byob`, transport stdio (a local command, no URL), in the
+  user-wide settings rather than one project's.
+- **Command:** the absolute path of Node.js 20 or newer (`which node`; Windows:
+  `where node`). With Homebrew or a version manager, take a path that survives
+  upgrades — `/opt/homebrew/bin/node`, not one under `Cellar/` or `versions/`.
+- **Argument:** the absolute path of `~/.byob/mcp/byob-mcp.mjs`, home folder
+  written out — most configs don't expand `~`. On Windows that's
+  `C:\Users\you\.byob\mcp\byob-mcp.mjs` (in JSON, double the backslashes or
+  use `/`). Setup prints the whole command at the end.
+- **How:** if the tool has its own `mcp add` command (Qwen Code, Kimi, Droid,
+  CodeBuddy…; `<cli> mcp add --help`), use it. Otherwise add an entry to its
+  MCP config file and leave the rest of the file as it is.
+
+Most tools take this shape:
+
+```json
+{
+  "mcpServers": {
+    "byob": {
+      "command": "/opt/homebrew/bin/node",
+      "args": ["/Users/you/.byob/mcp/byob-mcp.mjs"]
+    }
+  }
+}
+```
+
+| Tool | Where | Shape |
+|---|---|---|
+| Cursor | `~/.cursor/mcp.json` | as above |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | as above |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` (Windows: `%APPDATA%\Claude\claude_desktop_config.json`) | as above |
+| Cline / Roo Code | MCP Servers → Configure | as above |
+| Kiro | `~/.kiro/settings/mcp.json` | as above |
+| Trae | `~/Library/Application Support/Trae/User/mcp.json` | as above |
+| Antigravity | `~/.gemini/antigravity/mcp_config.json` | as above |
+| VS Code | user `mcp.json` (command **MCP: Add Server**) | `"servers"` instead of `"mcpServers"`, plus `"type": "stdio"` |
+| Copilot CLI | `~/.copilot/mcp-config.json` | as above, plus `"type": "local"` and `"tools": ["*"]` |
+| OpenCode | `~/.config/opencode/opencode.json` | `"mcp": { "byob": { "type": "local", "command": ["/opt/homebrew/bin/node", "/Users/you/.byob/mcp/byob-mcp.mjs"], "enabled": true } }` |
+| Zed | `~/.config/zed/settings.json` | `"context_servers"` instead of `"mcpServers"` |
+
+- **Time limit:** if the tool limits how long one tool call may run, allow 300 s
+  or more — when the agent hands you a tab (log in, solve a CAPTCHA), the call
+  waits until you're done.
+- **Check:** reload the tool, then call `browser_tabs`; it lists your open tabs
+  once Chrome and the extension are running.
+
+Each AI tool gets a tab group of its own, named after the tool and the project
+("Cursor · shop"); set `BYOB_GROUP` in the server's env to choose the name.
+
+---
+
 ## Tools
 
 Elements are targeted by **refs** from the snapshot (`[ref=e12]`), a CSS selector, or x/y.
 
-To save context, the agent starts with the everyday tools (~16.5k characters of
-tool definitions). The ones marked *extra* below appear when it calls
-`browser_enable_tools` (the client is told via `tools/list_changed`). Set
-`BYOB_TOOLS=full` in the MCP server env to list everything from the start —
-e.g. for a client that doesn't refresh its tool list. In Claude Code's Code
-Mode everything is listed anyway ([below](#claude-code-code-mode)).
+To save context, AI tools that refresh their tool list (Claude Code, Gemini
+CLI, Copilot, VS Code) start with the everyday tools (~16.6k characters of tool
+definitions). The ones marked *extra* below appear when the agent calls
+`browser_enable_tools` (the client is told via `tools/list_changed`). Every
+other client — Codex, for one — gets all of them from the start, since it
+wouldn't see tools added later. `BYOB_TOOLS=core|full` in the MCP server env
+decides for any client. In Claude Code's Code Mode everything is listed anyway
+([below](#claude-code-code-mode)).
 
 | Tool | What it does |
 |---|---|
@@ -299,7 +329,7 @@ AI tool → byob-mcp → byob-bridge → Chrome extension → your tab
 
 - byob's own page scripts run in an **isolated world**: they share the DOM but not JavaScript with the page — no `window.__byob*`, no `data-byob-*` attributes, nothing a site can see or tamper with.
 - Refs live in the extension's memory, bound to Chrome's backend node ids; they survive re-renders and are refused (never silently re-targeted) after navigation.
-- Each MCP client session has its own working tab; tabs the agent opens are grouped under **byob** and never steal focus.
+- Each MCP client session has its own working tab. Tabs an agent opens never steal focus; they go into that session's own tab group, named after the AI tool and project ("Claude · byob", "Codex · thesis") and coloured apart from the others — set `BYOB_GROUP` in the MCP server env to name it yourself. The toolbar popup lists the groups: show, collapse or close each.
 
 All communication stays local. No data leaves your machine. When Chrome closes, all byob processes exit automatically.
 
@@ -357,7 +387,6 @@ byob runs on your own machine for your own agent, so since 0.7 it starts **fully
 - **JS dialogs are never auto-accepted**; a confirm stays open until the agent answers it explicitly.
 - **You can pause byob at any time** from its toolbar icon: every call is refused until you resume, and nothing but you can resume it. The popup also shows what the agent did recently (tool, site, result — never what it typed) and any tab it handed to you.
 - **Hand-overs happen in extension UI.** When the agent asks you to log in or confirm something, the Done / I can't buttons live in the byob popup and a notification — a web page can't press them for you.
-- **Credential fields are redacted.** Values in password / OTP / card / email inputs are never sent to the model; they surface as `[redacted]`.
 - Each install gets a unique extension key — no collisions.
 - Socket files are `0600`, dirs are `0700`. Other users can't see them.
 - **Zero outbound network traffic.** No analytics, no pings, no crash reports.

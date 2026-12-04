@@ -1,6 +1,8 @@
+import type { SessionInfo } from '@byob/shared';
 import { abortError } from './signal-utils.js';
 import { getDialog } from './dialog-registry.js';
 import { ByobError } from './errors.js';
+import { addToSessionGroup } from './session-groups.js';
 
 export interface OpenedTab {
   tabId: number;
@@ -138,7 +140,7 @@ export async function openOrReuse(opts: {
 }
 
 // ---------------------------------------------------------------------------
-// v0.5: race-free navigation, background tabs, the "byob" tab group
+// v0.5: race-free navigation, background tabs, per-session tab groups
 // ---------------------------------------------------------------------------
 
 /**
@@ -242,44 +244,15 @@ async function raceDeadline(
   }
 }
 
-const GROUP_TITLE = 'byob';
-const groupsByWindow = new Map<number, number>();
-
-/** Put an agent-opened tab into the window's "byob" group (best effort). */
-export async function addToByobGroup(tabId: number): Promise<void> {
-  if (!chrome.tabGroups || !chrome.tabs.group) return;
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    const windowId = tab.windowId;
-    let groupId = groupsByWindow.get(windowId);
-    if (groupId !== undefined) {
-      try {
-        await chrome.tabGroups.get(groupId);
-      } catch {
-        groupId = undefined;
-      }
-    }
-    if (groupId === undefined) {
-      const existing = await chrome.tabGroups.query({ windowId, title: GROUP_TITLE });
-      groupId = existing[0]?.id;
-    }
-    if (groupId === undefined) {
-      groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
-      await chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: 'blue', collapsed: false });
-    } else {
-      await chrome.tabs.group({ tabIds: [tabId], groupId });
-    }
-    groupsByWindow.set(windowId, groupId);
-  } catch (e) {
-    console.warn('[byob/tab] grouping failed (non-fatal):', e);
-  }
-}
-
 /**
- * Open a background tab for the agent in the user's focused window, grouped
- * under "byob". Never steals focus.
+ * Open a background tab for the agent in the user's focused window, in its
+ * session's tab group ("Claude · byob"; see session-groups.ts). Never
+ * steals focus.
  */
-export async function openAgentTab(url: string, opts: { active?: boolean; group?: boolean } = {}): Promise<number> {
+export async function openAgentTab(
+  url: string,
+  opts: { active?: boolean; group?: boolean; session?: SessionInfo } = {},
+): Promise<number> {
   const wins = await chrome.windows.getAll({ windowTypes: ['normal'] });
   const windowId = wins.find((w) => w.focused)?.id ?? wins[0]?.id;
   let tabId: number;
@@ -291,7 +264,7 @@ export async function openAgentTab(url: string, opts: { active?: boolean; group?
     const t = await chrome.tabs.create({ url, active: opts.active ?? false, windowId });
     tabId = t.id!;
   }
-  if (opts.group !== false) await addToByobGroup(tabId);
+  if (opts.group !== false) await addToSessionGroup(tabId, opts.session);
   return tabId;
 }
 

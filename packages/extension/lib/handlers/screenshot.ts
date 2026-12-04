@@ -18,6 +18,7 @@ import { frameOffset, mainFrameInfo, sendTo } from '../dom/frames.js';
 import { keepAwakeEnd, keepAwakeStart } from '../keepalive.js';
 import { checkUrlAllowed, urlForbiddenError } from '../url-guard.js';
 import { navigateAndWait, openAgentTab, waitFirstLoad } from '../tab.js';
+import type { CallContext } from '../call-context.js';
 import { diffPixels } from '../visual-diff.js';
 import { readIoStream } from '../io-stream.js';
 import { attach, pickTab, tabSummary } from './_common.js';
@@ -217,7 +218,7 @@ async function drawBoxes(b64: string, mime: string, boxes: Box[], scale: number)
   return toB64(canvas, mime);
 }
 
-export async function handleScreenshot(raw: unknown, signal: AbortSignal): Promise<unknown> {
+export async function handleScreenshot(raw: unknown, signal: AbortSignal, ctx: CallContext = {}): Promise<unknown> {
   const p = Tools.ScreenshotInput.parse(raw);
   let tabId: number;
   let opened = false;
@@ -234,7 +235,7 @@ export async function handleScreenshot(raw: unknown, signal: AbortSignal): Promi
         if ((e as { name?: string }).name === 'AbortError') throw e;
       });
     } else {
-      tabId = await openAgentTab(url);
+      tabId = await openAgentTab(url, { session: ctx.session });
       opened = true;
       await waitFirstLoad(tabId, 45_000, signal).catch(() => {});
     }

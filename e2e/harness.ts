@@ -176,6 +176,13 @@ export interface ToolResult {
   images: Array<{ data: string; mimeType: string }>;
 }
 
+/** One MCP server process: what an AI tool sees. */
+export interface McpSession {
+  call: (name: string, args?: Record<string, unknown>) => Promise<ToolResult>;
+  listTools: () => Promise<Array<{ name: string; description?: string; inputSchema: unknown }>>;
+  close: () => Promise<void>;
+}
+
 export interface E2E {
   extensionId: string;
   /** POST the bridge's CLI-only /policy route (what `byob policy` does). */
@@ -188,12 +195,59 @@ export interface E2E {
   listTools: () => Promise<Array<{ name: string; description?: string; inputSchema: unknown }>>;
   /** notifications/tools/list_changed received so far. */
   toolListChanges: () => number;
+  /** Another agent on the same browser: its own MCP server, session and tab group. */
+  connect: (opts: E2EOptions) => Promise<McpSession>;
   close: () => Promise<void>;
 }
 
 export interface E2EOptions {
   /** Extra environment for the MCP server, e.g. Code Mode. */
   mcpEnv?: Record<string, string>;
+  /**
+   * clientInfo.name the MCP client announces. Default "claude-code", a client
+   * that re-reads its tool list, so the server starts with the core tools.
+   */
+  clientName?: string;
+}
+
+function mcpTransport(mcpEnv: Record<string, string> = {}): StdioClientTransport {
+  return new StdioClientTransport({
+    command: BUNDLED ? 'node' : path.join(REPO, 'packages/mcp-server/node_modules/.bin/tsx'),
+    args: [BUNDLED ? path.join(REPO, 'plugins/byob/servers/byob-mcp.mjs') : path.join(REPO, 'packages/mcp-server/bin/byob-mcp.ts')],
+    // The project part of the session's tab group: "<client> · byob".
+    cwd: REPO,
+    // A developer running this from Claude Code's Code Mode would otherwise
+    // switch every test to JSON output; tests opt in through mcpEnv.
+    env: {
+      ...process.env,
+      CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '',
+      BYOB_OUTPUT: '',
+      BYOB_TOOLS: '',
+      BYOB_GROUP: '',
+      BYOB_HOME: E2E_HOME,
+      BYOB_ALLOW_EVAL: '1',
+      ...mcpEnv,
+    } as Record<string, string>,
+    stderr: 'ignore',
+  });
+}
+
+async function callOn(c: Client, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  const res = (await c.callTool({ name, arguments: args })) as {
+    isError?: boolean;
+    content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+  };
+  const text = res.content.filter((x) => x.type === 'text').map((x) => x.text ?? '').join('\n');
+  let json: unknown;
+  try { json = JSON.parse(text); } catch { json = undefined; }
+  return {
+    isError: res.isError === true,
+    text,
+    json,
+    images: res.content
+      .filter((x) => x.type === 'image')
+      .map((x) => ({ data: x.data ?? '', mimeType: x.mimeType ?? '' })),
+  };
 }
 
 export async function startE2E(opts: E2EOptions = {}): Promise<E2E> {
@@ -235,9 +289,12 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E> {
   fs.closeSync(chromeLog);
 
   let client: Client | null = null;
+  const others: Client[] = [];
   let listChanged = 0;
   const close = async (): Promise<void> => {
-    try { await client?.close(); } catch { /* ignore */ }
+    for (const c of [client, ...others]) {
+      try { await c?.close(); } catch { /* ignore */ }
+    }
     // Wait for Chrome to exit: the next test file reuses the profile, and a
     // live instance would take over its launch.
     const exited = new Promise<void>((r) => {
@@ -252,25 +309,9 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E> {
 
   try {
     await waitFor(liveBridge, 30_000, 'byob bridge to register (extension ↔ native host)');
-    const transport = new StdioClientTransport({
-      command: BUNDLED ? 'node' : path.join(REPO, 'packages/mcp-server/node_modules/.bin/tsx'),
-      args: [BUNDLED ? path.join(REPO, 'plugins/byob/servers/byob-mcp.mjs') : path.join(REPO, 'packages/mcp-server/bin/byob-mcp.ts')],
-      // A developer running this from Claude Code's Code Mode would otherwise
-      // switch every test to JSON output; tests opt in through mcpEnv.
-      env: {
-        ...process.env,
-        CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '',
-        BYOB_OUTPUT: '',
-        BYOB_TOOLS: '',
-        BYOB_HOME: E2E_HOME,
-        BYOB_ALLOW_EVAL: '1',
-        ...opts.mcpEnv,
-      } as Record<string, string>,
-      stderr: 'ignore',
-    });
-    client = new Client({ name: 'byob-e2e', version: '0' });
+    client = new Client({ name: opts.clientName ?? 'claude-code', version: '0' });
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => { listChanged++; });
-    await client.connect(transport);
+    await client.connect(mcpTransport(opts.mcpEnv));
   } catch (e) {
     await close();
     throw e;
@@ -296,27 +337,21 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E> {
     origin: servers.primary,
     crossOrigin: servers.secondary,
     downloadsDir: DOWNLOADS,
-    async call(name, args = {}) {
-      const res = (await c.callTool({ name, arguments: args })) as {
-        isError?: boolean;
-        content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
-      };
-      const text = res.content.filter((x) => x.type === 'text').map((x) => x.text ?? '').join('\n');
-      let json: unknown;
-      try { json = JSON.parse(text); } catch { json = undefined; }
-      return {
-        isError: res.isError === true,
-        text,
-        json,
-        images: res.content
-          .filter((x) => x.type === 'image')
-          .map((x) => ({ data: x.data ?? '', mimeType: x.mimeType ?? '' })),
-      };
-    },
+    call: (name, args = {}) => callOn(c, name, args),
     async listTools() {
       return (await c.listTools()).tools;
     },
     toolListChanges: () => listChanged,
+    async connect(o) {
+      const other = new Client({ name: o.clientName ?? 'claude-code', version: '0' });
+      await other.connect(mcpTransport(o.mcpEnv));
+      others.push(other);
+      return {
+        call: (name, args = {}) => callOn(other, name, args),
+        listTools: async () => (await other.listTools()).tools,
+        close: () => other.close(),
+      };
+    },
     close,
   };
 }

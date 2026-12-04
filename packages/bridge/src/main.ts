@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import type * as http from 'node:http';
-import { Routes, routeKey, VERSION } from '@byob/shared';
+import { normalizeSession, Routes, routeKey, VERSION, type SessionInfo } from '@byob/shared';
 import {
   encodeFrame,
   MAX_HOST_FRAME_BYTES,
@@ -86,6 +86,7 @@ function sendCommand(
   params: unknown,
   timeoutMs: number,
   mcpRequestId: string | null,
+  session?: SessionInfo,
 ): Promise<unknown> {
   if (!extensionConnected) {
     return Promise.resolve({
@@ -94,7 +95,8 @@ function sendCommand(
     });
   }
   const nmId = crypto.randomUUID();
-  const frame = encodeFrame({ type: 'command', requestId: nmId, command, params });
+  // session: which agent asked (names its tab group); never logged.
+  const frame = encodeFrame({ type: 'command', requestId: nmId, command, params, ...(session ? { session } : {}) });
   const head = { type: 'command', command, requestId: nmId };
   if (frame.length - 4 > MAX_HOST_FRAME_BYTES) {
     log(`${describeFrame('->', head, frame.length - 4)} refused: over 1 MiB`);
@@ -144,7 +146,7 @@ function sendCommand(
 }
 
 /**
- * Generic tool route: `{ command, params, timeoutSec? }` is forwarded to the
+ * Generic tool route: `{ command, params, timeoutSec?, session? }` is forwarded to the
  * extension handler of the same name. The bridge stays a thin, dumb pipe —
  * tool semantics live in the extension, presentation in the MCP server.
  */
@@ -162,7 +164,7 @@ async function callRoute(body: unknown): Promise<{ status: number; body: unknown
   const t = typeof b.timeoutSec === 'number' && Number.isFinite(b.timeoutSec) && b.timeoutSec > 0 ? b.timeoutSec : 60;
   if (command === 'evaluate') auditEval(params);
   if (command === 'wait' && typeof params.fn === 'string') auditEval({ expression: `wait.fn: ${params.fn}` });
-  const result = (await sendCommand(command, params, t * 1000 + 30_000, mcpRequestId)) as Record<string, unknown>;
+  const result = (await sendCommand(command, params, t * 1000 + 30_000, mcpRequestId, normalizeSession(b.session))) as Record<string, unknown>;
   if (typeof result.error === 'string') {
     return { status: result.aborted ? 499 : 502, body: result };
   }

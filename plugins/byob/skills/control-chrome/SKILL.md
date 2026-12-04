@@ -35,8 +35,8 @@ Shortcuts:
 
 - Calls without `tabId` go to the **working tab**: the tab this session last
   used or opened; initially the user's active tab.
-- `browser_navigate {url}` opens a new *background* tab (grouped under
-  "byob") and reuses it afterwards; it never navigates the user's own tab
+- `browser_navigate {url}` opens a new *background* tab (in this session's own
+  tab group) and reuses it afterwards; it never navigates the user's own tab
   away. `newTab:true` forces another tab. `browser_tabs` lists / selects /
   closes tabs; `select` switches the working tab.
 - When an action reports `opened new tab N`, pass `tabId: N` to work there.

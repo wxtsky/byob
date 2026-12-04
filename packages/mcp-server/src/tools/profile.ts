@@ -2,11 +2,13 @@
  * Tool profiles. Every tool definition is paid for in the agent's context on
  * every turn, so by default ("core") the rarely needed tools are registered
  * but hidden; browser_enable_tools shows them on demand and tells the client
- * with notifications/tools/list_changed. BYOB_TOOLS=full lists everything
- * from the start (for clients that ignore list_changed), and so does Claude
- * Code's Code Mode, which loads tool definitions only when a script searches
- * for them — hiding tools saves nothing there, and a list_changed only reaches
- * the model after the script that enabled them has ended.
+ * with notifications/tools/list_changed. That only works for clients that
+ * re-read their tool list (client.ts), so every other client is shown all of
+ * them while it initializes. BYOB_TOOLS=full|core decides for any client, and
+ * Claude Code's Code Mode gets everything: it loads tool definitions only
+ * when a script searches for them — hiding tools saves nothing there, and a
+ * list_changed only reaches the model after the script that enabled them
+ * has ended.
  */
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Tools } from '@byob/shared';
@@ -15,9 +17,15 @@ import type { ToolSpec } from './_factory.js';
 
 export type ToolProfile = 'core' | 'full';
 
-export function toolProfile(env: NodeJS.ProcessEnv = process.env): ToolProfile {
+/** The profile the environment fixes, or undefined: decide per client. */
+export function configuredProfile(env: NodeJS.ProcessEnv = process.env): ToolProfile | undefined {
   if (env.BYOB_TOOLS === 'full' || env.BYOB_TOOLS === 'core') return env.BYOB_TOOLS;
-  return inCodeMode(env) ? 'full' : 'core';
+  return inCodeMode(env) ? 'full' : undefined;
+}
+
+/** What to register with: core unless fixed otherwise (a client may widen it). */
+export function toolProfile(env: NodeJS.ProcessEnv = process.env): ToolProfile {
+  return configuredProfile(env) ?? 'core';
 }
 
 export function enableToolsSpec(server: McpServer, specs: ToolSpec[], handles: Map<string, RegisteredTool>): ToolSpec {

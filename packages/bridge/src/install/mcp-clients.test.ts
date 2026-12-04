@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { mergeMcpJson, removeFromMcpJson } from './mcp-clients.js';
+import { mcpAddArgs, removeFromMcpJson } from './mcp-clients.js';
 
 const ours = { mcpServers: { byob: { command: '/usr/bin/node', args: ['/x/byob-mcp.mjs'] } } };
 let dir = '';
@@ -18,24 +18,15 @@ function fresh(content?: string): void {
   if (content !== undefined) fs.writeFileSync(file(), content);
 }
 
-describe('mergeMcpJson', () => {
-  it('creates the file when missing', () => {
-    fresh();
-    expect(mergeMcpJson(file(), ours)).toBe(true);
-    expect(read()).toEqual(ours);
+describe('mcpAddArgs', () => {
+  const mcp = { command: '/opt/node', args: ['/home/me/.byob/mcp/byob-mcp.mjs'] };
+
+  it('registers with Codex for every project', () => {
+    expect(mcpAddArgs('codex', mcp)).toEqual(['mcp', 'add', 'byob', '--', '/opt/node', '/home/me/.byob/mcp/byob-mcp.mjs']);
   });
 
-  it("keeps the user's other servers and settings", () => {
-    fresh(JSON.stringify({ theme: 'dark', mcpServers: { other: { command: 'x' } } }));
-    expect(mergeMcpJson(file(), ours)).toBe(true);
-    expect(read()).toEqual({ theme: 'dark', mcpServers: { other: { command: 'x' }, ...ours.mcpServers } });
-  });
-
-  it('leaves a file it cannot parse untouched', () => {
-    const jsonc = '{\n  // my servers\n  "mcpServers": { "other": { "command": "x" }, },\n}\n';
-    fresh(jsonc);
-    expect(mergeMcpJson(file(), ours)).toBe(false);
-    expect(fs.readFileSync(file(), 'utf8')).toBe(jsonc);
+  it("registers with Gemini at user scope, not the folder setup runs in", () => {
+    expect(mcpAddArgs('gemini', mcp)).toEqual(['mcp', 'add', '--scope', 'user', 'byob', '/opt/node', '/home/me/.byob/mcp/byob-mcp.mjs']);
   });
 });
 

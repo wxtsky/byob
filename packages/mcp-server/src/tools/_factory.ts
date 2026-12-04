@@ -6,6 +6,8 @@ import { asErrorEnvelope } from '../error-mapper.js';
 import { budget, renderError, type Rendered } from '../format.js';
 import { clean, errorData, fitJson, MAX_RESULT_META } from '../json-output.js';
 import type { OutputMode } from '../mode.js';
+import { fitCallLimit } from '../client.js';
+import { callLimit, currentSession } from '../session.js';
 import { forgetTab, getWorkingTab, isOwnedTab, markOwned, noteTab } from '../state.js';
 
 type Args = Record<string, any>;
@@ -110,6 +112,8 @@ function injectTab(spec: ToolSpec, args: Args): Injected {
 /** Call the extension for one tool; returns the raw result or throws ToolError. */
 export async function execute(spec: ToolSpec, rawArgs: Args, signal?: AbortSignal): Promise<Args> {
   let args = spec.prepare ? await spec.prepare({ ...rawArgs }) : { ...rawArgs };
+  const fit = fitCallLimit(args, callLimit());
+  args = fit.args;
   // Before the working tab is injected: a restarted Chrome reuses tab IDs.
   ensureBridge();
   if ((spec.tab ?? 'working') === 'navigate' && args.action && args.action !== 'goto' && args.tabId === undefined && getWorkingTab() === undefined) {
@@ -123,16 +127,23 @@ export async function execute(spec: ToolSpec, rawArgs: Args, signal?: AbortSigna
   args = first.args;
   try {
     return await send(spec, args, first, signal);
+  } catch (e) {
+    if (fit.capped && e instanceof ToolError && e.envelope.error === 'timeout') {
+      e.envelope.hint = `This AI tool stops waiting for a tool call after ${callLimit()} s, so byob waits ${args.timeoutSec ?? Number(args.ms) / 1000} s at a time: call again to keep waiting.`;
+    }
+    throw e;
   } finally {
     if (first.claimed !== undefined) loadingWorking.delete(first.claimed);
   }
 }
 
 async function send(spec: ToolSpec, args: Args, first: Injected, signal?: AbortSignal): Promise<Args> {
+  // Names this session's tab group in the browser (session.ts).
+  const session = await currentSession();
   for (let attempt = 0; ; attempt++) {
     const timeoutSec = spec.timeoutSec?.(args) ?? 90;
     const route = spec.route ?? Routes.call;
-    const body = route === Routes.call ? { command: spec.command, params: args, timeoutSec } : { ...args, timeoutSec };
+    const body = route === Routes.call ? { command: spec.command, params: args, timeoutSec, session } : { ...args, timeoutSec };
     const { status, body: res } = await bridgePost<Args>(route, body, { signal });
     if (status < 400) {
       if (typeof res.tabId === 'number') {

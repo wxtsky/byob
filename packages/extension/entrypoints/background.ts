@@ -1,5 +1,6 @@
 import { startNativeBus, bus } from '../lib/native-msg.js';
 import { handlers } from '../lib/handlers/index.js';
+import { normalizeSession, sessionTitle } from '@byob/shared';
 import { isAbortError } from '../lib/signal-utils.js';
 import { startWakeWatch, registerInFlightForWake } from '../lib/wake-watch.js';
 import { FrameError } from '../lib/frame-resolver.js';
@@ -22,6 +23,7 @@ import { beginActivity, endActivity, onActivityChange, type ActivityEntry } from
 import { pauseGate, pausedError, startPause } from '../lib/pause.js';
 import { onHandoffChange, startHandoff } from '../lib/handoff.js';
 import { refreshBadge, startToolbar } from '../lib/toolbar.js';
+import { startAgentGroups } from '../lib/session-groups.js';
 
 /** Any thrown value → the wire error envelope the MCP server understands. */
 function errorEnvelope(e: unknown): Record<string, unknown> {
@@ -110,6 +112,7 @@ export default defineBackground(() => {
   onActivityChange(refreshBadge);
   onHandoffChange(refreshBadge);
   startHandoff();
+  startAgentGroups();
   startToolbar({ isConnected: () => bus.isConnected() });
 
   /** Log entry for the popup: no parameters, just what ran where and how it ended. */
@@ -134,6 +137,8 @@ export default defineBackground(() => {
       }
       if (msg.type !== 'command') return;
       const { requestId, command, params } = msg;
+      // Which agent sent it: names its tab group and tags it in the popup.
+      const session = normalizeSession(msg.session);
       const handler = handlers[command];
       if (!handler) {
         bus.post({
@@ -148,7 +153,7 @@ export default defineBackground(() => {
       inFlight.set(requestId, ac);
       const given = (params as { tabId?: unknown } | null)?.tabId;
       let tabId = typeof given === 'number' ? given : undefined;
-      const entry = beginActivity(command, tabId);
+      const entry = beginActivity(command, tabId, session ? sessionTitle(session) : undefined);
       let outcome: { ok: boolean; errorCode?: string } = { ok: false };
       try {
         await Promise.all([policyReady, refsReady, pauseReady]);
@@ -161,7 +166,7 @@ export default defineBackground(() => {
         const release = key === null ? null : await tabLock.acquire(key, ac.signal);
         let data: unknown;
         try {
-          data = await handler(params, ac.signal);
+          data = await handler(params, ac.signal, { session });
         } finally {
           release?.();
         }

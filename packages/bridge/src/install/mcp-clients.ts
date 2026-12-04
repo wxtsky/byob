@@ -49,28 +49,6 @@ export function writeJsonAtomic(filePath: string, value: unknown): void {
 }
 
 /**
- * Add our server to an `{ mcpServers: {...} }` config. A file that exists but
- * isn't valid JSON (comments, a trailing comma) is left alone — rewriting it
- * would drop the user's other servers — and false is returned.
- */
-export function mergeMcpJson(filePath: string, mcpJsonObj: { mcpServers: Record<string, unknown> }): boolean {
-  let existing: { mcpServers?: Record<string, unknown> } = {};
-  if (fs.existsSync(filePath)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as unknown;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-      existing = parsed as typeof existing;
-    } catch {
-      return false;
-    }
-  }
-  if (!existing.mcpServers || typeof existing.mcpServers !== 'object') existing.mcpServers = {};
-  Object.assign(existing.mcpServers, mcpJsonObj.mcpServers);
-  writeJsonAtomic(filePath, existing);
-  return true;
-}
-
-/**
  * Remove our server from an `{ mcpServers: {...} }` config (uninstall).
  * Returns true only when an entry was removed; unparseable files are left alone.
  */
@@ -89,8 +67,12 @@ export function removeFromMcpJson(filePath: string, name = 'byob'): boolean {
   return true;
 }
 
-/** JSON-config MCP clients and where each keeps its `mcpServers`. */
-export function jsonMcpClients(): Array<{ name: string; file: string }> {
+/**
+ * JSON configs older setups wrote byob into. Setup no longer does — those
+ * tools set byob up from the README — but uninstall still removes the
+ * entries left there.
+ */
+export function legacyJsonMcpClients(): Array<{ name: string; file: string }> {
   return [
     { name: 'Cursor', file: path.join(os.homedir(), '.cursor', 'mcp.json') },
     { name: 'Windsurf', file: path.join(os.homedir(), '.codeium', 'windsurf', 'mcp_config.json') },
@@ -98,7 +80,7 @@ export function jsonMcpClients(): Array<{ name: string; file: string }> {
   ];
 }
 
-export function clineConfigPath(): string {
+function clineConfigPath(): string {
   switch (process.platform) {
     case 'darwin':
       return path.join(
@@ -118,11 +100,16 @@ export function clineConfigPath(): string {
   }
 }
 
+/** For printing a command: quote what has spaces. */
+function shown(args: string[]): string {
+  return args.map((a) => (/\s/.test(a) && !a.startsWith('"') ? `"${a}"` : a)).join(' ');
+}
+
 export function registerCli(name: string, cliName: string, args: string[]): boolean {
   const bin = findCli(cliName);
   if (!bin) {
     console.log(`   \x1b[31m✗\x1b[0m ${name} — \`${cliName}\` ${t('step3NotFound')}`);
-    console.log(`     ${cliName} ${args.join(' ')}`);
+    console.log(`     ${cliName} ${shown(args)}`);
     return false;
   }
   // Windows: spawnSync needs shell:true to dispatch .cmd / .bat shims —
@@ -141,7 +128,7 @@ export function registerCli(name: string, cliName: string, args: string[]): bool
     if (r.stderr && r.stderr.length > 0) {
       console.log(`     ${r.stderr.toString().trim().slice(0, 200)}`);
     }
-    console.log(`     ${bin} ${args.join(' ')}`);
+    console.log(`     ${shown([bin, ...args])}`);
     return false;
   }
   console.log(`   \x1b[32m✓\x1b[0m ${name} — ${t('step3Registered')}`);
@@ -177,95 +164,69 @@ function cliJsonListHas(
   }
 }
 
-export async function promptMcpRegistration(
-  pluginMarketplaceRoot: string,
-  mcpCommand: string,
-  mcpArgs: string[],
-  mcpJsonObj: { mcpServers: Record<string, unknown> },
-): Promise<void> {
-  const tools: ToolChoice[] = [
-    { name: 'Claude Code (plugin + Skill)', selected: false },
-    { name: 'Codex CLI', selected: false },
-    { name: 'Cursor', selected: false },
-    { name: 'Windsurf', selected: false },
-    { name: 'Cline (VS Code)', selected: false },
-  ];
+/** How to start byob's MCP server (node + the installed bundle). */
+export interface McpLaunch {
+  command: string;
+  args: string[];
+}
+
+/** `mcp add` for the CLIs setup registers byob with directly. */
+export function mcpAddArgs(cli: 'codex' | 'gemini', mcp: McpLaunch): string[] {
+  if (cli === 'codex') return ['mcp', 'add', 'byob', '--', mcp.command, ...mcp.args];
+  // Gemini's default scope is the folder setup runs in (the byob checkout).
+  return ['mcp', 'add', '--scope', 'user', 'byob', mcp.command, ...mcp.args];
+}
+
+/**
+ * The plugin bundles both the control-chrome Skill and a standalone MCP
+ * server, so Claude Code users need no separate `mcp add`. Idempotent:
+ * Claude reports an error when adding/installing an entry that already
+ * exists, but re-running `bun run setup` is byob's normal repair workflow.
+ */
+function registerClaudePlugin(pluginMarketplaceRoot: string): boolean {
+  const marketplaceExists = cliJsonListHas('claude', ['plugin', 'marketplace', 'list', '--json'], 'name', 'byob');
+  const marketplaceOk = registerCli('Claude Code marketplace', 'claude', [
+    'plugin',
+    'marketplace',
+    ...(marketplaceExists ? ['update', 'byob'] : ['add', '--scope', 'user', pluginMarketplaceRoot]),
+  ]);
+  if (!marketplaceOk) return false;
+  const pluginExists = cliJsonListHas('claude', ['plugin', 'list', '--json'], 'id', 'byob@byob');
+  return registerCli('Claude Code plugin', 'claude', ['plugin', pluginExists ? 'update' : 'install', 'byob@byob', '--scope', 'user']);
+}
+
+const TOOLS = [
+  { name: 'Claude Code (plugin + Skill)', cli: 'claude' },
+  { name: 'Codex CLI', cli: 'codex' },
+  { name: 'Gemini CLI', cli: 'gemini' },
+] as const;
+
+/**
+ * Setup step ③: register byob with Claude Code, Codex CLI and Gemini CLI.
+ * Any other MCP client sets byob up itself from README "Other AI tools",
+ * with the command printed at the end.
+ */
+export async function promptMcpRegistration(pluginMarketplaceRoot: string, mcp: McpLaunch): Promise<void> {
+  // The tools found on this machine start ticked, so Enter just works.
+  const installed = TOOLS.map((tool) => findCli(tool.cli) !== null);
+  const choices: ToolChoice[] = TOOLS.map((tool, i) => ({
+    name: installed[i] ? tool.name : `${tool.name} (${t('step3NotInstalled')})`,
+    selected: installed[i]!,
+  }));
 
   console.log(`   ${t('step3Choose')}`);
   console.log('');
+  const [claude, codex, gemini] = await multiSelect(choices);
+  console.log('');
 
-  const selected = await multiSelect(tools);
-  const anySelected = selected.some(Boolean);
-
-  if (!anySelected) {
-    console.log('');
-    console.log(`   ${t('step3Skip')}`);
-    console.log(`     ${[mcpCommand, ...mcpArgs].join(' ')}`);
-    console.log('');
-    console.log(`   ${t('step3SeeReadme')}`);
-    return;
-  }
+  let registered = 0;
+  if (claude && registerClaudePlugin(pluginMarketplaceRoot)) registered++;
+  if (codex && registerCli('Codex CLI', 'codex', mcpAddArgs('codex', mcp))) registered++;
+  if (gemini && registerCli('Gemini CLI', 'gemini', mcpAddArgs('gemini', mcp))) registered++;
+  if (registered > 0) console.log(`   ${registered} ${t('step3Configured')}`);
+  else if (!claude && !codex && !gemini) console.log(`   ${t('step3Skip')}`);
 
   console.log('');
-  let registered = 0;
-
-  if (selected[0]) {
-    // The plugin bundles both the control-chrome Skill and a standalone MCP
-    // server, so Claude Code users no longer need a separate `mcp add`.
-    // Keep setup idempotent: Claude reports an error when adding/installing an
-    // entry that already exists, but re-running `bun run setup` is a normal
-    // repair workflow for byob.
-    const marketplaceExists = cliJsonListHas(
-      'claude',
-      ['plugin', 'marketplace', 'list', '--json'],
-      'name',
-      'byob',
-    );
-    const marketplaceOk = registerCli('Claude Code marketplace', 'claude', [
-      'plugin',
-      'marketplace',
-      ...(marketplaceExists
-        ? ['update', 'byob']
-        : ['add', '--scope', 'user', pluginMarketplaceRoot]),
-    ]);
-    const pluginExists = cliJsonListHas(
-      'claude',
-      ['plugin', 'list', '--json'],
-      'id',
-      'byob@byob',
-    );
-    if (
-      marketplaceOk &&
-      registerCli('Claude Code plugin', 'claude', [
-        'plugin',
-        pluginExists ? 'update' : 'install',
-        'byob@byob',
-        '--scope',
-        'user',
-      ])
-    ) {
-      registered++;
-    }
-  }
-
-  if (selected[1]) {
-    if (registerCli('Codex CLI', 'codex', ['mcp', 'add', 'byob', '--', mcpCommand, ...mcpArgs])) registered++;
-  }
-
-  // selected[2..4] = Cursor, Windsurf, Cline — same order as jsonMcpClients().
-  jsonMcpClients().forEach((client, i) => {
-    if (!selected[i + 2]) return;
-    if (mergeMcpJson(client.file, mcpJsonObj)) {
-      console.log(`   \x1b[32m✓\x1b[0m ${client.name} — ${t('step3Wrote')} ${client.file}`);
-      registered++;
-    } else {
-      console.log(`   \x1b[31m✗\x1b[0m ${client.name} — ${client.file}: ${t('step3ParseFailed')}`);
-      console.log(JSON.stringify(mcpJsonObj.mcpServers, null, 2).replace(/^/gm, '     '));
-    }
-  });
-
-  if (registered > 0) {
-    console.log('');
-    console.log(`   ${registered} ${t('step3Configured')}`);
-  }
+  console.log(`   ${t('step3Others')}`);
+  console.log(`     \x1b[36m${shown([mcp.command, ...mcp.args])}\x1b[0m`);
 }

@@ -204,17 +204,10 @@ export async function install(opts: InstallOptions): Promise<void> {
   // 6. language selection + user-facing summary
   setLang(await askLang());
 
-  // What other MCP clients (Codex, Cursor, …) run. Claude Code uses the plugin.
-  const mcpCommand = opts.dev ? resolveTsxBin(opts.repoRoot, 'mcp-server') : stableNodePath();
-  const mcpArgs = [opts.dev ? path.join(opts.repoRoot, 'packages/mcp-server/bin/byob-mcp.ts') : MCP_BUNDLE_PATH];
-
-  const mcpJsonObj = {
-    mcpServers: {
-      byob: {
-        command: mcpCommand,
-        args: mcpArgs,
-      },
-    },
+  // What Codex, Gemini and any other MCP client run. Claude Code uses the plugin.
+  const mcp = {
+    command: opts.dev ? resolveTsxBin(opts.repoRoot, 'mcp-server') : stableNodePath(),
+    args: [opts.dev ? path.join(opts.repoRoot, 'packages/mcp-server/bin/byob-mcp.ts') : MCP_BUNDLE_PATH],
   };
 
   // ANSI palette. Centralised here so the layout below stays scannable.
@@ -261,7 +254,7 @@ export async function install(opts: InstallOptions): Promise<void> {
   console.log('');
   console.log(`${G}③${R} ${B}${t('step3Title')}${R}`);
   console.log('');
-  await promptMcpRegistration(opts.repoRoot, mcpCommand, mcpArgs, mcpJsonObj);
+  await promptMcpRegistration(opts.repoRoot, mcp);
 
   console.log('');
   console.log(`${G}④${R} ${B}${t('step4Title')}${R}`);

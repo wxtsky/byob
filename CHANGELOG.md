@@ -6,6 +6,28 @@
 
 All notable changes to byob will be documented here.
 
+## [Unreleased]
+
+### A tab group per agent
+
+- Tabs an agent opens go into a group of its own, named after the AI tool and project — "Claude · byob", "Codex · thesis" — instead of one shared "byob" group. Each group gets a colour no other group in its window has (the title picks the first choice, so a session keeps its colour; red and grey only when the rest are taken). `BYOB_GROUP` in the MCP server env sets the name. The project is the client's first root, or else the folder it started byob in.
+- `browser_tabs` list says which group an agent tab is in.
+- The toolbar popup lists the agent groups — show, collapse or close each (close asks once) — and marks recent activity and hand-offs with the agent they came from; the "needs you" notification names it too. Popup and notification follow Chrome's language (English / 中文).
+- An MCP server older than the extension doesn't say who it is; its tabs keep going into the plain "byob" group.
+
+### Every AI tool
+
+- Setup offers Claude Code (plugin + Skill), Codex CLI and Gemini CLI; the ones installed start ticked. Gemini is now registered for the user (`--scope user`) instead of only the byob folder. Any other tool: paste one line from [Other AI tools](README.md#other-ai-tools) to its AI and it adds byob itself; setup prints the command it needs.
+- Clients that don't re-read their tool list (Codex, Qwen Code, and any client not known to) get every tool from the start; before, the extra tools stayed out of their reach. Claude Code, Gemini CLI, Copilot and VS Code still start with the everyday set. `BYOB_TOOLS=core|full` overrides.
+- Server instructions: a short guide every client puts in front of its model — the essentials of the Skill, for tools that don't have it.
+- Tool schemas no longer contain `$ref` pointers (`browser_drag`'s `to`), which Codex handed to its model unresolved.
+- Codex and Cline stop waiting for a tool call after 60 s, so there byob keeps a call's own waiting under 50 s: a hand-off answers "still waiting" and the agent calls again; other timeouts say to call again.
+- `bun run unsetup` still removes the entries older setups wrote to Cursor, Windsurf and Cline configs, and reminds you of `gemini mcp remove --scope user byob`.
+
+### Docs
+
+- README: the hand-written JSON for Cursor / Windsurf / Cline gave way to [Other AI tools](README.md#other-ai-tools); a leftover line saying credential fields are redacted is gone (they aren't since 0.7).
+
 ## [0.7.0] — 2026-11-24
 
 ### Open by default

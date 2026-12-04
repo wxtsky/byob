@@ -2,7 +2,7 @@ const NATIVE_HOST = 'ai.byob.bridge';
 
 export type IncomingMessage =
   | { type: 'status'; status: 'ready' }
-  | { type: 'command'; requestId: string; command: string; params: unknown }
+  | { type: 'command'; requestId: string; command: string; params: unknown; session?: unknown }
   | { type: 'cancel'; requestId: string };
 
 export interface NativeBus {

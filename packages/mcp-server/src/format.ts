@@ -244,7 +244,8 @@ export function renderRecord(r: R, args: R): Rendered {
 export function renderTabs(r: R, args: R, working?: number): Rendered {
   if (r.tabs) {
     const lines = (r.tabs as R[]).map((t) => {
-      const marks = [t.tabId === working ? 'working' : '', t.active ? 'active' : '', t.agent ? 'byob' : '']
+      // Agent tabs name their session's group: "group: Claude · byob".
+      const marks = [t.tabId === working ? 'working' : '', t.active ? 'active' : '', t.agent ? `group: ${t.group ?? 'byob'}` : '']
         .filter(Boolean).join(', ');
       return `${t.tabId === working ? '▶' : '-'} [${t.tabId}] ${t.title || '(untitled)'} — ${t.url}${marks ? ` (${marks})` : ''}`;
     });

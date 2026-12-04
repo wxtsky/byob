@@ -1,5 +1,6 @@
 /** browser_wait — element state, text, URL, load state, JS predicate, delay, or the user. */
-import { Tools } from '@byob/shared';
+import { sessionTitle, Tools } from '@byob/shared';
+import type { CallContext } from '../call-context.js';
 import { ByobError, isByobError } from '../errors.js';
 import { waitForUser } from '../handoff.js';
 import { activeTabId } from '../tab.js';
@@ -16,10 +17,10 @@ function urlMatches(url: string, pattern: string): boolean {
   return re.test(url);
 }
 
-export async function handleWait(raw: unknown, signal: AbortSignal): Promise<unknown> {
+export async function handleWait(raw: unknown, signal: AbortSignal, ctx: CallContext = {}): Promise<unknown> {
   const p = Tools.WaitInput.parse(raw);
   const started = Date.now();
-  if (p.user !== undefined) return handOff(p, started, signal);
+  if (p.user !== undefined) return handOff(p, started, signal, ctx);
   const tabId = await pickTab(p);
   const deadline = started + p.timeoutSec * 1000;
 
@@ -121,7 +122,7 @@ export async function handleWait(raw: unknown, signal: AbortSignal): Promise<unk
  * No site-policy check and no attach — handing over a sign-in page byob may
  * not touch is the point — and nothing on the page is read.
  */
-async function handOff(p: Tools.WaitInputT, started: number, signal: AbortSignal): Promise<unknown> {
+async function handOff(p: Tools.WaitInputT, started: number, signal: AbortSignal, ctx: CallContext): Promise<unknown> {
   const others = hasTarget(p) || p.text !== undefined || p.textGone !== undefined || p.url !== undefined
     || p.load !== undefined || p.fn !== undefined || p.ms !== undefined;
   if (others) throw new ByobError('invalid_argument', 'browser_wait: `user` waits for the user alone; pass no other condition.');
@@ -130,7 +131,9 @@ async function handOff(p: Tools.WaitInputT, started: number, signal: AbortSignal
   if (tabId === null || !(await chrome.tabs.get(tabId).catch(() => null))) {
     throw new ByobError('tab_closed', tabId === null ? 'No open tab.' : `Tab ${tabId} is closed.`);
   }
-  const outcome = await waitForUser(tabId, p.user!.trim(), p.timeoutSec * 1000, signal);
+  // Say which agent is asking — with several at work, "byob needs you" is ambiguous.
+  const from = ctx.session ? sessionTitle(ctx.session) : undefined;
+  const outcome = await waitForUser(tabId, p.user!.trim(), p.timeoutSec * 1000, signal, { from });
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   // Same rule as browser_tabs list: a tab on a host the user denied stays anonymous.
   const shown = tab && checkHostPolicy(tab.url).ok;

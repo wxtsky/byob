@@ -4,6 +4,7 @@ import type { CdpSession } from '../cdp.js';
 import { ByobError } from '../errors.js';
 import { checkUrlAllowed, urlForbiddenError } from '../url-guard.js';
 import { navigateAndWait, openAgentTab, waitFirstLoad } from '../tab.js';
+import type { CallContext } from '../call-context.js';
 import { callOnElement, hasTarget, mainFrameLoc, resolveTarget, type ElementHandle } from '../dom/element.js';
 import { evaluateIsolated, type FrameLoc } from '../dom/frames.js';
 import { EXTRACT_FN, HTML_FN, LAZY_SCROLL_FN, LINKS_FN, READABILITY_INSTALL } from '../extract.js';
@@ -262,18 +263,17 @@ const PARALLEL = 4;
 const PAGE_LOAD_MS = 30_000;
 
 /**
- * browser_read {urls}: each page in its own background tab (byob group),
+ * browser_read {urls}: each page in its own background tab (the session's group),
  * a few at a time, closed afterwards whatever happens. A page that fails
  * reports its error in its own entry.
  */
-async function readMany(p: ReadParams, signal: AbortSignal): Promise<unknown> {
+async function readMany(p: ReadParams, signal: AbortSignal, ctx: CallContext): Promise<unknown> {
   const urls = p.urls!.map(withScheme);
   const budget = pageBudget(p.format, p.maxChars, urls.length);
-  // Opened one after another: concurrent openAgentTab calls would each
-  // create their own "byob" tab group.
+  // Opened one after another, so the tabs line up in the order asked.
   let opening: Promise<unknown> = Promise.resolve();
   const open = (url: string): Promise<number> => {
-    const t = opening.then(() => openAgentTab(url));
+    const t = opening.then(() => openAgentTab(url, { session: ctx.session }));
     opening = t.catch(() => undefined);
     return t;
   };
@@ -317,7 +317,7 @@ async function readMany(p: ReadParams, signal: AbortSignal): Promise<unknown> {
   return { format: p.format, pages, perPageChars: budget };
 }
 
-export async function handleRead(raw: unknown, signal: AbortSignal): Promise<unknown> {
+export async function handleRead(raw: unknown, signal: AbortSignal, ctx: CallContext = {}): Promise<unknown> {
   const p = Tools.ReadInput.parse(raw);
   if (p.urls?.length) {
     // Checked here rather than in the schema: every schema character is
@@ -325,7 +325,7 @@ export async function handleRead(raw: unknown, signal: AbortSignal): Promise<unk
     if (p.urls.length > MAX_URLS) throw new ByobError('invalid_argument', `browser_read: at most ${MAX_URLS} urls per call.`);
     if (p.url) throw new ByobError('invalid_argument', 'browser_read: pass url or urls, not both.');
     if (hasTarget(p)) throw new ByobError('invalid_argument', 'browser_read: ref/selector/framePath only apply to a single page, not urls.');
-    return readMany(p, signal);
+    return readMany(p, signal, ctx);
   }
   let tabId: number;
   let opened = false;
@@ -340,7 +340,7 @@ export async function handleRead(raw: unknown, signal: AbortSignal): Promise<unk
         if ((e as { name?: string }).name === 'AbortError') throw e;
       });
     } else {
-      tabId = await openAgentTab(url);
+      tabId = await openAgentTab(url, { session: ctx.session });
       opened = true;
       await waitFirstLoad(tabId, 45_000, signal).catch((e) => {
         if ((e as { name?: string }).name === 'AbortError') throw e;

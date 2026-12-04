@@ -13,6 +13,7 @@
  * the user clicks Done later, the next `wait {user}` on that tab returns it
  * at once.
  */
+import { t } from './i18n.js';
 
 export type HandoffAnswer = 'done' | 'declined';
 export type HandoffOutcome = HandoffAnswer | 'pending' | 'tab_closed';
@@ -22,6 +23,8 @@ export interface Handoff {
   tabId: number;
   message: string;
   since: number;
+  /** Which agent asked ("Claude · byob"), when its MCP server said. */
+  from?: string;
   answer?: HandoffAnswer;
 }
 
@@ -79,7 +82,7 @@ export async function waitForUser(
   message: string,
   timeoutMs: number,
   signal: AbortSignal,
-  ui: { focus?: boolean } = {},
+  ui: { focus?: boolean; from?: string } = {},
 ): Promise<HandoffOutcome> {
   let h = byTab.get(tabId);
   if (h?.answer) {
@@ -88,7 +91,7 @@ export async function waitForUser(
     return h.answer;
   }
   if (!h) {
-    h = { id: crypto.randomUUID(), tabId, message, since: Date.now() };
+    h = { id: crypto.randomUUID(), tabId, message, since: Date.now(), ...(ui.from ? { from: ui.from } : {}) };
     byTab.set(tabId, h);
     changed?.();
     if (ui.focus !== false) await bringToFront(tabId);
@@ -136,10 +139,10 @@ function notify(h: Handoff): void {
     {
       type: 'basic',
       iconUrl: chrome.runtime.getURL(ICON),
-      title: 'byob needs you',
+      title: t('needsYou', { who: h.from ?? 'byob' }),
       message: h.message.slice(0, 300),
-      contextMessage: 'Answer here or in the byob toolbar popup.',
-      buttons: [{ title: 'Done' }, { title: "I can't" }],
+      contextMessage: t('answerHere'),
+      buttons: [{ title: t('done') }, { title: t('cant') }],
       requireInteraction: true,
       priority: 2,
     },

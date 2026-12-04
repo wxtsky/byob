@@ -24,8 +24,9 @@ import { handleRecord } from './record.js';
 import { handleDownloads } from './downloads.js';
 import { handleFetch } from './fetch.js';
 import { handleUserscript } from './userscript.js';
+import type { CallContext } from '../call-context.js';
 
-export type Handler = (params: unknown, signal: AbortSignal) => Promise<unknown>;
+export type Handler = (params: unknown, signal: AbortSignal, ctx?: CallContext) => Promise<unknown>;
 
 export const handlers: Partial<Record<string, Handler>> = {
   [Command.Tabs]: handleTabs,

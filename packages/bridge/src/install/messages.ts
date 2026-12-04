@@ -43,16 +43,15 @@ export const messages = {
     en: 'Which AI tools do you use? (↑↓ move, space select, enter confirm)',
     zh: '你使用哪些 AI 工具？（↑↓ 移动，空格 选择，回车 确认）',
   },
-  step3Skip: { en: 'Skipped. The MCP server command is:', zh: '已跳过。MCP 服务器命令为：' },
-  step3SeeReadme: { en: 'See README for configuration examples.', zh: '详见 README 的配置示例。' },
+  step3NotInstalled: { en: 'not installed', zh: '未安装' },
+  step3Skip: { en: 'Skipped.', zh: '已跳过。' },
+  step3Others: {
+    en: 'Another AI tool (Cursor, VS Code, OpenCode…)? Have it read "Other AI tools" in the README and add byob with this command:',
+    zh: '还用别的 AI 工具（Cursor、VS Code、OpenCode……）？让它读 README 里的「其他 AI 工具」一节，用这条命令把 byob 加上：',
+  },
   step3NotFound: { en: 'not found on PATH. Run manually:', zh: '未找到命令，请手动执行：' },
   step3Failed: { en: 'command failed. Run manually:', zh: '命令执行失败，请手动执行：' },
   step3Registered: { en: 'registered', zh: '已注册' },
-  step3Wrote: { en: 'wrote', zh: '已写入' },
-  step3ParseFailed: {
-    en: "couldn't parse it, so it was left unchanged. Add this entry by hand:",
-    zh: '无法解析，未做改动。请手动加入这一项：',
-  },
   step3Configured: { en: 'tool(s) configured.', zh: '个工具已配置。' },
   step4Title: { en: 'Wait for bridge', zh: '等待 bridge 上线' },
   step4Hint: {

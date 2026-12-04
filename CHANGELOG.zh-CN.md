@@ -6,6 +6,28 @@
 
 ---
 
+## [Unreleased]
+
+### 每个 agent 一个标签组
+
+- agent 打开的标签页放进它自己的组，按 AI 工具和项目命名 ——"Claude · byob"、"Codex · thesis"—— 不再全挤在一个"byob"组里。每个组的颜色和同一窗口里别的组错开（首选颜色由组名决定，同一个会话颜色不变；其他颜色都占满了才用红和灰）。MCP 服务器环境变量 `BYOB_GROUP` 可以自定义组名。项目名取客户端提供的第一个 root，没有就取它启动 byob 时所在的目录。
+- `browser_tabs` list 会标出 agent 的标签页在哪个组。
+- 工具栏弹窗列出各个 agent 的标签组，可以逐个显示、折叠、关闭（关闭会先确认一次）；最近操作和交接请求会标明来自哪个 agent，"需要你"的通知里也会写。弹窗和通知跟随 Chrome 的界面语言（English / 中文）。
+- 比扩展旧的 MCP 服务器不会报自己是谁，它打开的标签页仍然放进普通的"byob"组。
+
+### 适配各家 AI 工具
+
+- setup 只提供 Claude Code（插件 + Skill）、Codex CLI、Gemini CLI 三项，本机装了的默认勾上。Gemini 现在注册成用户级（`--scope user`），不再只在 byob 目录里生效。其他工具：把[其他 AI 工具](README.zh-CN.md#其他-ai-工具)里的一句话发给它的 AI，让它自己把 byob 加上；需要的命令 setup 会打印出来。
+- 不会重新读取工具列表的客户端（Codex、Qwen Code，以及所有没确认会刷新的）一开始就拿到全部工具；以前扩展工具对它们来说根本用不上。Claude Code、Gemini CLI、Copilot、VS Code 仍然从常用工具开始。`BYOB_TOOLS=core|full` 可以覆盖。
+- 新增 server instructions：每个客户端都会放进模型提示里的一段简短说明 —— 给没有 Skill 的工具补上 Skill 的要点。
+- 工具 schema 里不再有 `$ref` 指针（`browser_drag` 的 `to`）；Codex 会把它原样交给模型。
+- Codex 和 Cline 等一次工具调用最多 60 秒，所以在它们那里 byob 把单次等待控制在 50 秒内：交接会先返回"还在等"，agent 再调一次接着等；其他超时也会提示再调一次。
+- `bun run unsetup` 仍会清掉旧版 setup 写进 Cursor、Windsurf、Cline 配置里的条目，并提示 `gemini mcp remove --scope user byob`。
+
+### 文档
+
+- README：Cursor / Windsurf / Cline 的手写 JSON 换成了[其他 AI 工具](README.zh-CN.md#其他-ai-工具)一节；删掉了一句残留的"凭证输入框会脱敏"（0.7 起已经不脱敏）。
+
 ## [0.7.0] — 2026-11-24
 
 ### 默认全开
